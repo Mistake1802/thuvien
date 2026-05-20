@@ -1,0 +1,10 @@
+[2026-05-20 08:01:12] USER_ID 1 - USERNAME 441010001 yêu cầu mượn BOOK_ID 48, REQUEST_ID 9, số lượng 1, từ 2026-05-20 đến 2026-05-23, phí dự kiến 6000đ
+[2026-05-20 08:01:47] THỦ THƯ thuthu01 từ chối yêu cầu REQUEST_ID 9 của USER_ID 1 -  (), BOOK_ID 48, lý do: chưa cập nhật tên
+[2026-05-20 12:49:15] USER_ID 1 - USERNAME 441010001 yêu cầu mượn BOOK_ID 302, REQUEST_ID 10, số lượng 1, từ 2026-05-20 đến 2026-05-21, phí dự kiến 2000đ
+[2026-05-20 12:50:41] THỦ THƯ thuthu01 duyệt cho USER_ID 1 - 441010001 () mượn BOOK_ID 302 - "Các biện pháp hợp tác kinh tế của Nhật Bản trong hai thập niên đầu thế kỷ XXI", REQUEST_ID 10, số lượng 1
+[2026-05-20 12:54:47] THỦ THƯ thuthu01 xác nhận USER_ID 1 - 441010001 () đã trả BOOK_ID 302 - "Các biện pháp hợp tác kinh tế của Nhật Bản trong hai thập niên đầu thế kỷ XXI", REQUEST_ID 10, số lượng 1, ngày trả thực tế 2026-05-20, phí trễ hạn 0đ. Đã xóa khỏi BorrowRequests
+[2026-05-20 13:35:21] USER_ID 1 - USERNAME 441010001 yêu cầu mượn BOOK_ID 302, REQUEST_ID 11, số lượng 1, từ 2026-05-20 đến 2026-05-21, phí dự kiến 2000đ
+[2026-05-20 13:35:43] THỦ THƯ thuthu01 duyệt cho USER_ID 1 - 441010001 (Công nghệ thông tin) mượn BOOK_ID 302 - "Các biện pháp hợp tác kinh tế của Nhật Bản trong hai thập niên đầu thế kỷ XXI", REQUEST_ID 11, số lượng 1
+[2026-05-20 13:36:02] THỦ THƯ thuthu01 xác nhận USER_ID 1 - 441010001 (Công nghệ thông tin) đã trả BOOK_ID 302 - "Các biện pháp hợp tác kinh tế của Nhật Bản trong hai thập niên đầu thế kỷ XXI", REQUEST_ID 11, số lượng 1, ngày trả thực tế 2026-05-20, phí trễ hạn 0đ. Đã xóa khỏi BorrowRequests
+[2026-05-20 13:47:02] USER_ID 1 - USERNAME 441010001 yêu cầu mượn BOOK_ID 302, REQUEST_ID 12, số lượng 1, từ 2026-05-20 đến 2026-05-21, phí dự kiến 2000đ
+[2026-05-20 13:47:25] THỦ THƯ thuthu01 từ chối yêu cầu REQUEST_ID 12 của USER_ID 1 - 441010001 (Công nghệ thông tin), BOOK_ID 302 - "Các biện pháp hợp tác kinh tế của Nhật Bản trong hai thập niên đầu thế kỷ XXI", lý do: chưa cập nhật tên
