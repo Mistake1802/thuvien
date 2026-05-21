@@ -1,7 +1,7 @@
 <?php
+
 session_start();
 require_once 'config.php';
-
 $login_error = '';
 
 // --- XỬ LÝ ĐĂNG NHẬP TỪ MODAL ---
@@ -53,8 +53,17 @@ if (isset($_SESSION['user_id']) && ($_SESSION['role'] ?? '') === 'student') {
     $stmt->execute([$_SESSION['user_id']]);
     $unread_count = (int)$stmt->fetchColumn();
 }
-// --- LẤY DỮ LIỆU SÁCH TỪ DATABASE ---
-$stmt = $pdo->query("SELECT * FROM Books ORDER BY id DESC");
+
+// --- LẤY DỮ LIỆU SÁCH KÈM ĐIỂM ĐÁNH GIÁ TỪ DATABASE ---
+$stmt = $pdo->query("
+    SELECT b.*,
+           ROUND(COALESCE(AVG(r.rating), 0), 1) AS avg_rating,
+           COUNT(r.id) AS review_count
+    FROM Books b
+    LEFT JOIN Reviews r ON b.id = r.book_id
+    GROUP BY b.id
+    ORDER BY b.id DESC
+");
 $books_db = $stmt->fetchAll(PDO::FETCH_ASSOC);
 foreach ($books_db as &$book) {
     $book['image_url'] = !empty($book['image_url']) && trim($book['image_url']) !== ''
@@ -63,6 +72,9 @@ foreach ($books_db as &$book) {
 }
 unset($book);
 $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
+
+// Truyền trạng thái đăng nhập sang JS
+$is_student = (isset($_SESSION['role']) && $_SESSION['role'] === 'student') ? 'true' : 'false';
 ?>
 
 <!DOCTYPE html>
@@ -122,6 +134,52 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
         footer { background: #0f172a; color: #fff; padding: 40px 0 0 0; border-top: 4px solid var(--qnu-gold); }
         .footer-container { max-width: 1140px; margin: 0 auto; padding: 0 15px; }
         .map-wrapper { width: 100%; height: 220px; border-radius: 10px; overflow: hidden; border: 1px solid #334155; margin-top: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+
+        /* ===== RATING ===== */
+        .star-mini { font-size: 11px; line-height: 1; }
+        .star-mini .on  { color: var(--qnu-gold); }
+        .star-mini .off { color: #ddd; }
+
+        .btn-rate {
+            font-size: 11px; padding: 2px 10px;
+            border-radius: 20px;
+            border: 1px solid var(--qnu-gold);
+            color: #7a5800; background: #fff9e6;
+            cursor: pointer; transition: background .2s;
+            display: inline-block; margin-top: 4px;
+        }
+        .btn-rate:hover { background: var(--qnu-gold); color: #000; }
+
+        /* Modal đánh giá */
+        .review-modal-header {
+            background: linear-gradient(135deg, var(--qnu-blue-dark), #1a7ce8);
+            color: white; border: none; padding: 16px 20px;
+        }
+        .avg-box {
+            background: linear-gradient(135deg, var(--qnu-blue), #1a7ce8);
+            color: white; border-radius: 14px; padding: 16px 22px;
+            text-align: center; min-width: 100px;
+        }
+        .avg-box .score { font-size: 2.4rem; font-weight: 900; line-height: 1; }
+        .avg-box .out   { font-size: 11px; opacity: .75; margin-top: 2px; }
+
+        .star-input { display: flex; gap: 4px; }
+        .star-input .si {
+            font-size: 28px; color: #ddd; cursor: pointer;
+            transition: color .12s, transform .12s; line-height: 1; user-select: none;
+        }
+        .star-input .si.on    { color: var(--qnu-gold); }
+        .star-input .si:hover { transform: scale(1.2); }
+
+        .review-list { max-height: 360px; overflow-y: auto; padding-right: 4px; }
+        .review-list::-webkit-scrollbar { width: 4px; }
+        .review-list::-webkit-scrollbar-thumb { background: #cde; border-radius: 4px; }
+        .review-item { border-bottom: 1px solid #f0f0f0; padding: 11px 0; }
+        .review-item:last-child { border-bottom: none; }
+
+        .bar-row { display:flex; align-items:center; gap:6px; font-size:11px; margin-bottom:3px; }
+        .bar-track { flex:1; background:#f0f0f0; border-radius:9px; height:6px; overflow:hidden; }
+        .bar-fill  { height:100%; background: var(--qnu-gold); border-radius:9px; }
     </style>
 </head>
 <body>
@@ -267,6 +325,7 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
         </div>
     </footer>
 
+    <!-- MODAL ĐĂNG NHẬP (giữ nguyên) -->
     <div class="modal fade" id="loginModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered modal-sm">
             <div class="modal-content p-4">
@@ -281,10 +340,64 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
         </div>
     </div>
 
+    <!-- MODAL ĐÁNH GIÁ -->
+    <div class="modal fade" id="reviewModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content" style="border-radius:18px; overflow:hidden; border:none;">
+
+                <div class="modal-header review-modal-header">
+                    <div class="flex-grow-1" style="min-width:0;">
+                        <div style="font-size:11px; opacity:.75; margin-bottom:3px;">
+                            <i class="bi bi-star-fill me-1"></i>ĐÁNH GIÁ TÀI LIỆU
+                        </div>
+                        <h6 class="modal-title fw-bold text-white m-0"
+                            id="reviewModalTitle"
+                            style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></h6>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white ms-3 flex-shrink-0"
+                            data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body p-4">
+
+                    <!-- Tóm tắt điểm -->
+                    <div class="d-flex align-items-center gap-4 mb-4 p-3 rounded-3"
+                         style="background:#f4f8ff; border:1px solid #d6e8ff;">
+                        <div class="avg-box">
+                            <div class="score" id="modal-avg-score">—</div>
+                            <div class="out">/ 5.0</div>
+                        </div>
+                        <div class="flex-grow-1">
+                            <div id="modal-avg-stars" style="font-size:20px; letter-spacing:2px;" class="mb-1"></div>
+                            <div class="text-muted small mb-2" id="modal-total-reviews">0 đánh giá</div>
+                            <div id="modal-dist-bars"></div>
+                        </div>
+                    </div>
+
+                    <!-- Form đánh giá (sinh viên) -->
+                    <div id="review-form-zone" class="mb-4"></div>
+
+                    <!-- Danh sách nhận xét -->
+                    <h6 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                        <i class="bi bi-chat-square-text me-1"></i>Nhận xét từ người dùng
+                    </h6>
+                    <div class="review-list" id="reviews-list">
+                        <div class="text-center text-muted py-4">
+                            <div class="spinner-border spinner-border-sm"></div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 
     <script type="text/javascript">
+        // =============================================
         // 1. CHUẨN BỊ DỮ LIỆU
+        // =============================================
         const rawData = <?php echo $books_json; ?>;
         const QNU_DATABASE = rawData.map(book => ({
             id: book.id,
@@ -296,15 +409,23 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
             ebook_url: book.ebook_url || '',
             img: book.image_url && book.image_url.trim() !== ''
                 ? book.image_url
-                : 'img/default.png'
+                : 'img/default.png',
+            avg_rating:   parseFloat(book.avg_rating  || 0),
+            review_count: parseInt(book.review_count  || 0),
         }));
 
-        // 2. BIẾN PHÂN TRANG (PAGINATION)
-        const itemsPerPage = 16; // Số sách mỗi trang
-        let currentPage = 1;
-        let currentFilteredData = []; // Danh sách đang được hiển thị (đã lọc)
+        const IS_STUDENT = <?php echo $is_student; ?>;
 
-        // 3. KHỞI TẠO KHUNG LÀM VIỆC CÓ CHỨA KHU VỰC PHÂN TRANG
+        // =============================================
+        // 2. BIẾN PHÂN TRANG (PAGINATION)
+        // =============================================
+        const itemsPerPage = 16;
+        let currentPage = 1;
+        let currentFilteredData = [];
+
+        // =============================================
+        // 3. KHỞI TẠO KHUNG LÀM VIỆC
+        // =============================================
         function initWorkspace(title) {
             document.getElementById('dynamic-workspace').innerHTML = `
                 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -316,7 +437,9 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
             `;
         }
 
+        // =============================================
         // 4. LỌC THEO THỂ LOẠI
+        // =============================================
         function loadContent(type, btn) {
             document.querySelectorAll('.list-group-item').forEach(el => el.classList.remove('active'));
             btn.classList.add('active');
@@ -326,7 +449,6 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
             else if (type === 'ebook') title = 'TÀI LIỆU ĐIỆN TỬ';
             initWorkspace(title);
             
-            // Lọc dữ liệu và reset về trang 1
             if (type === 'all') {
                 currentFilteredData = QNU_DATABASE;
             } else if (type === 'physical') {
@@ -341,13 +463,14 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
             renderLibrary();
         }
 
+        // =============================================
         // 5. TÌM KIẾM SÁCH
+        // =============================================
         function executeGlobalSearch() {
             const kw = document.getElementById('master-search-input').value.toLowerCase();
             document.querySelectorAll('.list-group-item').forEach(el => el.classList.remove('active'));
             initWorkspace("KẾT QUẢ TÌM KIẾM: '" + kw + "'");
             
-            // Lọc dữ liệu và reset về trang 1
             currentFilteredData = QNU_DATABASE.filter(b => 
                 b.title.toLowerCase().includes(kw) || 
                 b.author.toLowerCase().includes(kw) || 
@@ -357,7 +480,21 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
             renderLibrary();
         }
 
-        // 6. RENDER SÁCH (CHỈ RENDER THEO SỐ TRANG HIỆN TẠI)
+        // =============================================
+        // 6. HELPER: VẼ SAO (chỉ đọc)
+        // =============================================
+        function starsHtml(avg, size) {
+            size = size || 12;
+            let h = '<span class="star-mini">';
+            for (let i = 1; i <= 5; i++) {
+                h += `<span class="${avg >= i - 0.25 ? 'on' : 'off'}" style="font-size:${size}px;">★</span>`;
+            }
+            return h + '</span>';
+        }
+
+        // =============================================
+        // 7. RENDER SÁCH (CHỈ RENDER THEO SỐ TRANG HIỆN TẠI)
+        // =============================================
         function renderLibrary() {
             const target = document.getElementById('render-target');
             document.getElementById('item-count').innerText = currentFilteredData.length + " tài liệu";
@@ -368,13 +505,13 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
                 return;
             }
 
-            // Tính toán khoảng cắt dữ liệu (Slice)
             const startIndex = (currentPage - 1) * itemsPerPage;
             const endIndex = startIndex + itemsPerPage;
             const pageData = currentFilteredData.slice(startIndex, endIndex);
 
-            // Vẽ sách ra màn hình
             target.innerHTML = pageData.map(i => {
+                const titleSafe = i.title.replace(/'/g, "\\'");
+
                 let statusHtml = i.quantity > 0
                     ? `<span class="badge bg-success">Còn ${i.quantity}</span>`
                     : (i.ebook_available == 1
@@ -403,6 +540,17 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
                        </a>`
                     : '';
 
+                // --- RATING MINI ---
+                const ratingMini = i.review_count > 0
+                    ? `${starsHtml(i.avg_rating, 12)}
+                       <span class="text-muted" style="font-size:10px;">
+                           ${i.avg_rating.toFixed(1)} (${i.review_count})
+                       </span>`
+                    : `<span class="star-mini">
+                           <span class="off" style="font-size:12px;">★★★★★</span>
+                       </span>
+                       <span class="text-muted" style="font-size:10px;">Chưa có đánh giá</span>`;
+
                 return `
                     <div class="col info-content-fade d-flex">
                         <div class="book-card shadow-sm w-100 p-2" 
@@ -424,11 +572,16 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
                                     ${i.title}
                                 </div>
 
-                                <div class="text-muted mb-2 author-line" style="font-size: 12px;">
+                                <div class="text-muted mb-1 author-line" style="font-size: 12px;">
                                     Tác giả: <span class="author-text">${i.author}</span>
                                 </div>
 
-                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                <!-- RATING MINI (thêm mới) -->
+                                <div class="d-flex align-items-center gap-1 mb-2" style="flex-wrap:wrap;">
+                                    ${ratingMini}
+                                </div>
+
+                                <div class="d-flex justify-content-between align-items-center mb-2">
                                     ${statusHtml}
                                     <span class="badge bg-light text-dark border" style="font-size: 10px;">
                                         ${i.category}
@@ -438,6 +591,11 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
                                 <div class="d-grid gap-2" style="margin-top:auto;">
                                     ${borrowBtn}
                                     ${ebookBtn}
+                                    <!-- NÚT ĐÁNH GIÁ (thêm mới) -->
+                                    <button class="btn-rate w-100"
+                                            onclick="openReviewModal(${i.id}, '${titleSafe}', event)">
+                                        <i class="bi bi-star me-1"></i>Xem & Đánh giá
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -445,11 +603,12 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
                 `;
             }).join('');
 
-            // Cập nhật thanh phân trang
             renderPagination();
         }
 
-        // 7. VẼ THANH CHUYỂN TRANG BÊN DƯỚI
+        // =============================================
+        // 8. VẼ THANH CHUYỂN TRANG BÊN DƯỚI
+        // =============================================
         function renderPagination() {
             const totalPages = Math.ceil(currentFilteredData.length / itemsPerPage);
             const pagContainer = document.getElementById('pagination-container');
@@ -460,10 +619,8 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
 
             let html = `<nav><ul class="pagination justify-content-center mb-0">`;
             
-            // Nút "Trước"
             html += `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}"><a class="page-link shadow-sm" href="javascript:void(0)" onclick="changePage(${currentPage - 1})"><i class="bi bi-chevron-left"></i> Trước</a></li>`;
             
-            // Logic Dải số thông minh (1 2 3 ... N)
             const range = 2;
             for (let i = 1; i <= totalPages; i++) {
                 if (i === 1 || i === totalPages || (i >= currentPage - range && i <= currentPage + range)) {
@@ -473,22 +630,24 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
                 }
             }
             
-            // Nút "Sau"
             html += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}"><a class="page-link shadow-sm" href="javascript:void(0)" onclick="changePage(${currentPage + 1})">Sau <i class="bi bi-chevron-right"></i></a></li>`;
             
             html += `</ul></nav>`;
             pagContainer.innerHTML = html;
         }
 
-        // 8. HÀM CHUYỂN TRANG
+        // =============================================
+        // 9. HÀM CHUYỂN TRANG
+        // =============================================
         function changePage(page) {
             currentPage = page;
             renderLibrary();
-            // Cuộn mượt mà lên đầu khu vực kết quả
             document.getElementById('search-section').scrollIntoView({ behavior: 'smooth' });
         }
 
-        // Nội quy tĩnh
+        // =============================================
+        // 10. NỘI QUY TĨNH (giữ nguyên)
+        // =============================================
         function showStaticInfo(type, btn) {
             document.querySelectorAll('.list-group-item').forEach(el => el.classList.remove('active'));
             btn.classList.add('active');
@@ -510,6 +669,231 @@ $books_json = json_encode($books_db, JSON_UNESCAPED_UNICODE);
                 </div>`;
         }
 
+        // =============================================
+        // 11. MỞ MODAL ĐÁNH GIÁ
+        // =============================================
+        let _currentBookId = null;
+        let _selectedStar  = 0;
+
+        function openReviewModal(bookId, bookTitle, event) {
+            event.stopPropagation();
+            _currentBookId = bookId;
+            _selectedStar  = 0;
+
+            document.getElementById('reviewModalTitle').innerText     = bookTitle;
+            document.getElementById('modal-avg-score').innerText      = '…';
+            document.getElementById('modal-avg-stars').innerHTML      = '';
+            document.getElementById('modal-total-reviews').innerText  = 'Đang tải...';
+            document.getElementById('modal-dist-bars').innerHTML      = '';
+            document.getElementById('review-form-zone').innerHTML     = '';
+            document.getElementById('reviews-list').innerHTML         =
+                '<div class="text-center text-muted py-4"><div class="spinner-border spinner-border-sm"></div></div>';
+
+            new bootstrap.Modal(document.getElementById('reviewModal')).show();
+            fetchReviews(bookId);
+        }
+
+        // =============================================
+        // 12. TẢI ĐÁNH GIÁ TỪ SERVER
+        // =============================================
+        function fetchReviews(bookId) {
+            fetch('review_action.php?action=get&book_id=' + bookId)
+                .then(r => r.json())
+                .then(data => {
+                    const avg   = parseFloat(data.avg_rating) || 0;
+                    const total = parseInt(data.total) || 0;
+
+                    document.getElementById('modal-avg-score').innerText    = avg > 0 ? avg.toFixed(1) : '—';
+                    document.getElementById('modal-avg-stars').innerHTML    = starsHtml(avg, 20);
+                    document.getElementById('modal-total-reviews').innerText = total + ' đánh giá';
+
+                    // Thanh phân bổ sao
+                    const dist = data.distribution || {};
+                    let barsHtml = '';
+                    for (let s = 5; s >= 1; s--) {
+                        const cnt = parseInt(dist[s] || 0);
+                        const pct = total > 0 ? Math.round(cnt / total * 100) : 0;
+                        barsHtml += `
+                            <div class="bar-row">
+                                <span style="color:var(--qnu-gold); width:16px; text-align:right;">${s}★</span>
+                                <div class="bar-track"><div class="bar-fill" style="width:${pct}%;"></div></div>
+                                <span class="text-muted" style="width:22px;">${cnt}</span>
+                            </div>`;
+                    }
+                    document.getElementById('modal-dist-bars').innerHTML = barsHtml;
+
+                    // Form đánh giá
+                    buildForm(data.my_review);
+
+                    // Danh sách nhận xét
+                    buildList(data.reviews);
+                })
+                .catch(() => {
+                    document.getElementById('reviews-list').innerHTML =
+                        '<div class="text-center text-danger small py-3"><i class="bi bi-wifi-off me-1"></i>Không thể tải đánh giá.</div>';
+                });
+        }
+
+        // =============================================
+        // 13. DỰNG FORM GỬI ĐÁNH GIÁ
+        // =============================================
+        function buildForm(myReview) {
+            const zone = document.getElementById('review-form-zone');
+            if (!IS_STUDENT) {
+                zone.innerHTML = `
+                    <div class="text-center text-muted small py-2 rounded-3"
+                         style="background:#f8f9fa; border:1px dashed #ccc;">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Đăng nhập bằng tài khoản <strong>sinh viên</strong> để viết đánh giá.
+                    </div>`;
+                return;
+            }
+
+            _selectedStar = myReview ? parseInt(myReview.rating) : 0;
+            const myComment = myReview ? (myReview.comment || '') : '';
+            const LABELS = ['','Rất tệ','Tệ','Bình thường','Tốt','Xuất sắc'];
+
+            zone.innerHTML = `
+                <div class="p-3 rounded-3" style="background:#fffdf3; border:1px solid #ffe082;">
+                    <div class="fw-bold mb-2" style="color:#7a5800; font-size:13px;">
+                        <i class="bi bi-pencil-square me-1"></i>
+                        ${myReview ? 'CẬP NHẬT ĐÁNH GIÁ CỦA BẠN' : 'VIẾT ĐÁNH GIÁ CỦA BẠN'}
+                    </div>
+                    <div class="d-flex align-items-center gap-3 mb-2">
+                        <div class="star-input" id="input-stars">
+                            ${[1,2,3,4,5].map(s =>
+                                `<span class="si ${s <= _selectedStar ? 'on' : ''}"
+                                       onmouseover="hoverStar(${s})"
+                                       onmouseout="unhoverStar()"
+                                       onclick="selectStar(${s})">★</span>`
+                            ).join('')}
+                        </div>
+                        <span id="star-label" class="small text-muted">
+                            ${_selectedStar > 0 ? LABELS[_selectedStar] : 'Chọn số sao'}
+                        </span>
+                    </div>
+                    <textarea id="review-comment" class="form-control mb-2 rounded-3" rows="2"
+                              placeholder="Nhận xét ngắn về tài liệu này (tùy chọn)..."
+                              style="resize:none; font-size:13px;">${escHtml(myComment)}</textarea>
+                    <button onclick="submitReview()"
+                            class="btn btn-warning btn-sm rounded-pill fw-bold px-4">
+                        <i class="bi bi-send me-1"></i>Gửi đánh giá
+                    </button>
+                </div>`;
+        }
+
+        // =============================================
+        // 14. DỰNG DANH SÁCH NHẬN XÉT
+        // =============================================
+        function buildList(reviews) {
+            const el = document.getElementById('reviews-list');
+            if (!reviews || reviews.length === 0) {
+                el.innerHTML = `
+                    <div class="text-center text-muted py-4">
+                        <i class="bi bi-chat-square fs-2 d-block mb-2 opacity-25"></i>
+                        Chưa có đánh giá nào. Hãy là người đầu tiên!
+                    </div>`;
+                return;
+            }
+            const LABELS = ['','Rất tệ','Tệ','Bình thường','Tốt','Xuất sắc'];
+            el.innerHTML = reviews.map(rv => `
+                <div class="review-item">
+                    <div class="d-flex justify-content-between align-items-start mb-1">
+                        <div>
+                            <strong class="small">
+                                <i class="bi bi-person-circle me-1 text-primary"></i>${escHtml(rv.username)}
+                            </strong>
+                            <span class="badge rounded-pill ms-1"
+                                  style="background:#fff3cd; color:#856404; font-size:10px;">
+                                ${LABELS[rv.rating] || ''}
+                            </span>
+                        </div>
+                        <span class="text-muted" style="font-size:11px; white-space:nowrap;">
+                            ${rv.created_at ? rv.created_at.substring(0,10) : ''}
+                        </span>
+                    </div>
+                    <div class="mb-1">${starsHtml(rv.rating, 12)}</div>
+                    ${rv.comment
+                        ? `<div class="small text-secondary" style="line-height:1.5;">${escHtml(rv.comment)}</div>`
+                        : ''}
+                </div>`).join('');
+        }
+
+        // =============================================
+        // 15. TƯƠNG TÁC SAO CHỌN
+        // =============================================
+        const LABELS = ['Chọn số sao','Rất tệ','Tệ','Bình thường','Tốt','Xuất sắc'];
+
+        function hoverStar(val) {
+            document.querySelectorAll('#input-stars .si').forEach((s, i) => {
+                s.style.color = i < val ? 'var(--qnu-gold)' : '#ddd';
+            });
+            const lbl = document.getElementById('star-label');
+            if (lbl) lbl.innerText = LABELS[val];
+        }
+
+        function unhoverStar() {
+            document.querySelectorAll('#input-stars .si').forEach((s, i) => {
+                s.style.color = i < _selectedStar ? 'var(--qnu-gold)' : '#ddd';
+            });
+            const lbl = document.getElementById('star-label');
+            if (lbl) lbl.innerText = LABELS[_selectedStar] || 'Chọn số sao';
+        }
+
+        function selectStar(val) {
+            _selectedStar = val;
+            document.querySelectorAll('#input-stars .si').forEach((s, i) => {
+                s.classList.toggle('on', i < val);
+                s.style.color = i < val ? 'var(--qnu-gold)' : '#ddd';
+            });
+            const lbl = document.getElementById('star-label');
+            if (lbl) lbl.innerText = LABELS[val];
+        }
+
+        // =============================================
+        // 16. GỬI ĐÁNH GIÁ
+        // =============================================
+        function submitReview() {
+            if (_selectedStar < 1) { alert('Vui lòng chọn ít nhất 1 sao!'); return; }
+            const commentEl = document.getElementById('review-comment');
+            const fd = new FormData();
+            fd.append('action',  'submit');
+            fd.append('book_id', _currentBookId);
+            fd.append('rating',  _selectedStar);
+            fd.append('comment', commentEl ? commentEl.value.trim() : '');
+
+            fetch('review_action.php', { method: 'POST', body: fd })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        // Cập nhật dữ liệu local để card sách phản ánh ngay
+                        const book = QNU_DATABASE.find(b => b.id == _currentBookId);
+                        if (book) {
+                            book.avg_rating   = parseFloat(data.avg_rating);
+                            book.review_count = parseInt(data.total);
+                        }
+                        fetchReviews(_currentBookId); // tải lại modal
+                        renderLibrary();              // cập nhật card
+                    } else {
+                        alert(data.message || 'Có lỗi xảy ra, vui lòng thử lại.');
+                    }
+                })
+                .catch(() => alert('Không thể kết nối đến máy chủ.'));
+        }
+
+        // =============================================
+        // 17. TIỆN ÍCH
+        // =============================================
+        function escHtml(text) {
+            if (!text) return '';
+            return String(text)
+                .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+
+        // =============================================
+        // 18. KHỞI TẠO
+        // =============================================
         window.onload = () => {
             loadContent('all', document.querySelector('.list-group-item'));
             <?php if($login_error != ''): ?>
